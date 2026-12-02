@@ -1,0 +1,210 @@
+{
+  "info": {
+    "name": "CommerceX Enterprise E-commerce API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "End-to-end Postman collection for CommerceX API v1 including Auth, Catalog, Cart, Idempotent Checkout, Paystack/Flutterwave Payments, Shipping, and Admin Analytics."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }]
+  },
+  "item": [
+    {
+      "name": "01. Health & Docs",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": { "method": "GET", "url": "{{baseUrl}}/health" }
+        },
+        {
+          "name": "Readiness Check",
+          "request": { "method": "GET", "url": "{{baseUrl}}/ready" }
+        },
+        {
+          "name": "OpenAPI JSON",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/docs.json" }
+        }
+      ]
+    },
+    {
+      "name": "02. Authentication",
+      "item": [
+        {
+          "name": "Register Customer",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/auth/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"buyer.demo@commercex.dev\",\n  \"password\": \"Password123!\",\n  \"firstName\": \"Demo\",\n  \"lastName\": \"Buyer\",\n  \"role\": \"CUSTOMER\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Login (Seeded Customer)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.data && res.data.accessToken) {",
+                  "  pm.environment.set('accessToken', res.data.accessToken);",
+                  "  pm.environment.set('refreshToken', res.data.refreshToken);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"customer@commercex.dev\",\n  \"password\": \"Password123!\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Refresh Token Rotation",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/auth/refresh",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "03. Products & Categories",
+      "item": [
+        {
+          "name": "List Categories (Cached)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/categories" }
+        },
+        {
+          "name": "Search & Filter Products",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/products?q=Headphones&inStock=true&sort=price_asc&page=1&limit=10"
+          }
+        }
+      ]
+    },
+    {
+      "name": "04. Cart & Shipping",
+      "item": [
+        {
+          "name": "Add Item to Cart",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/cart/items",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"variantId\": \"{{variantId}}\",\n  \"quantity\": 1\n}"
+            }
+          }
+        },
+        {
+          "name": "Apply Discount Code",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/cart/discount",
+            "body": { "mode": "raw", "raw": "{\n  \"code\": \"WELCOME10\"\n}" }
+          }
+        },
+        {
+          "name": "Calculate Shipping Quote",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/shipping/quote",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"method\": \"EXPRESS\",\n  \"totalWeightGrams\": 1200,\n  \"state\": \"Lagos\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "05. Orders & Payments",
+      "item": [
+        {
+          "name": "Idempotent Checkout",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": ["pm.request.headers.upsert({ key: 'Idempotency-Key', value: pm.variables.replaceIn('{{$guid}}') });"]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{$guid}}" }
+            ],
+            "url": "{{baseUrl}}/api/v1/orders/checkout",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"shippingAddressId\": \"{{addressId}}\",\n  \"deliveryMethod\": \"EXPRESS\",\n  \"notes\": \"Leave with reception\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Initialize Paystack Payment",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{$guid}}" }
+            ],
+            "url": "{{baseUrl}}/api/v1/payments/initialize",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"{{orderId}}\",\n  \"provider\": \"PAYSTACK\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Verify Payment",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/payments/verify/{{paymentRef}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "06. Admin Analytics",
+      "item": [
+        {
+          "name": "Sales Analytics",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/admin/analytics/sales" }
+        },
+        {
+          "name": "Revenue Report",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/admin/analytics/revenue" }
+        },
+        {
+          "name": "Inventory Health",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/admin/inventory/overview" }
+        },
+        {
+          "name": "Audit Logs",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/admin/audit-logs" }
+        }
+      ]
+    }
+  ]
+}
