@@ -67,6 +67,33 @@ shippingRouter.post(
   })
 );
 
+shippingRouter.patch(
+  '/addresses/:id',
+  authenticate,
+  validate({ body: addressSchema.partial() }),
+  asyncHandler(async (req: Request, res: Response) => {
+    const id = String(req.params.id);
+    const existing = await prisma.shippingAddress.findUnique({ where: { id } });
+    if (!existing || existing.userId !== req.user!.id) {
+      throw new NotFoundError('Shipping address not found');
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      if (req.body.isDefault) {
+        await tx.shippingAddress.updateMany({
+          where: { userId: req.user!.id, isDefault: true },
+          data: { isDefault: false },
+        });
+      }
+      return tx.shippingAddress.update({
+        where: { id },
+        data: req.body,
+      });
+    });
+    res.json({ success: true, data: updated });
+  })
+);
+
 shippingRouter.delete(
   '/addresses/:id',
   authenticate,

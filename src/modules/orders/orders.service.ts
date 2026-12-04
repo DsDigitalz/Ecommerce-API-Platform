@@ -15,8 +15,8 @@ import {
 } from '../../common/errors/AppError';
 import { calculateDiscountAmount } from '../cart/cart.service';
 import {
+  lockAndReserveVariantsInTx,
   releaseReservationsInTx,
-  reserveInventoryInTx,
 } from '../inventory/inventory.service';
 import { calculateDeliveryFee, generateTrackingNumber } from '../shipping/shipping.service';
 import { invalidateNamespace } from '../../common/utils/cache';
@@ -106,6 +106,12 @@ export async function checkoutFromCart(
       .slice(2, 6)
       .toUpperCase()}`;
 
+    // Lock ProductVariant rows FOR UPDATE before inserting OrderItem rows to prevent FK lock-upgrade deadlocks
+    const reservedItems = await lockAndReserveVariantsInTx(
+      tx,
+      cart.items.map((i) => ({ variantId: i.variantId, quantity: i.quantity }))
+    );
+
     const createdOrder = await tx.order.create({
       data: {
         orderNumber,
@@ -150,18 +156,23 @@ export async function checkoutFromCart(
       include: { items: true, shipment: true },
     });
 
-    await reserveInventoryInTx(
-      tx,
-      createdOrder.id,
-      cart.items.map((i) => ({ variantId: i.variantId, quantity: i.quantity })),
-      reservationExpiresAt
-    );
+    for (const item of reservedItems) {
+      await tx.inventoryReservation.create({
+        data: {
+          variantId: item.variantId,
+          orderId: createdOrder.id,
+          quantity: item.quantity,
+          status: 'ACTIVE',
+          expiresAt: reservationExpiresAt,
+        },
+      });
+    }
 
     await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
     await tx.cart.update({ where: { id: cart.id }, data: { discountCodeId: null } });
 
     return createdOrder;
-  });
+  }, { timeout: 15000 });
 
   await scheduleReservationExpiry(order.id, env.RESERVATION_TTL_MINUTES * 60_000);
   await invalidateNamespace('products');

@@ -53,6 +53,7 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: production
+      ALLOW_INSECURE_DEFAULTS: "true"
       PORT: 4000
       DATABASE_URL: postgresql://commercex:commercex_secret@postgres:5432/commercex?schema=public
       REDIS_URL: redis://redis:6379
@@ -82,6 +83,7 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: production
+      ALLOW_INSECURE_DEFAULTS: "true"
       DATABASE_URL: postgresql://commercex:commercex_secret@postgres:5432/commercex?schema=public
       REDIS_URL: redis://redis:6379
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-commercex-local-dev-access-secret-key-32chars}
@@ -92,6 +94,8 @@ services:
       FLUTTERWAVE_SECRET_KEY: ${FLUTTERWAVE_SECRET_KEY:-FLWSECK_TEST-demo}
       FLUTTERWAVE_WEBHOOK_HASH: ${FLUTTERWAVE_WEBHOOK_HASH:-flw_test_webhook_hash}
     command: node dist/worker.js
+    healthcheck:
+      disable: true
 
 volumes:
   pgdata:

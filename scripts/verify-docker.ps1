@@ -20,8 +20,8 @@ if (-not $ready) {
   throw "CommerceX API did not become ready in time."
 }
 
-Write-Host "3. Pushing Prisma schema, applying enterprise constraints, and seeding..." -ForegroundColor Cyan
-docker compose exec -T api npx prisma db push
+Write-Host "3. Applying Prisma migrations, enterprise constraints, and seeding..." -ForegroundColor Cyan
+docker compose exec -T api npx prisma migrate deploy
 Get-Content "prisma/sql/enterprise_constraints.sql" | docker compose exec -T postgres psql -U commercex -d commercex
 docker compose exec -T api npm run prisma:seed
 

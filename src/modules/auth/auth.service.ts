@@ -9,6 +9,7 @@ import {
   BadRequestError,
   ConflictError,
   ForbiddenError,
+  NotFoundError,
   UnauthorizedError,
 } from '../../common/errors/AppError';
 import { generateRandomToken, sha256 } from '../../common/utils/crypto';
@@ -284,4 +285,115 @@ export async function resetUserPassword(rawToken: string, newPassword: string) {
       data: { revokedAt: new Date() },
     }),
   ]);
+}
+
+export async function getAuthenticatedProfile(userId: string, jti: string) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      email: true,
+      firstName: true,
+      lastName: true,
+      phone: true,
+      role: true,
+      isEmailVerified: true,
+      isActive: true,
+      createdAt: true,
+    },
+  });
+  if (!user) {
+    throw new NotFoundError('User not found');
+  }
+  return {
+    user,
+    claims: {
+      sub: user.id,
+      email: user.email,
+      role: user.role,
+      jti,
+    },
+  };
+}
+
+export async function listActiveSessions(userId: string) {
+  return prisma.refreshToken.findMany({
+    where: {
+      userId,
+      revokedAt: null,
+      expiresAt: { gt: new Date() },
+    },
+    orderBy: { createdAt: 'desc' },
+    select: {
+      id: true,
+      familyId: true,
+      createdAt: true,
+      expiresAt: true,
+    },
+  });
+}
+
+export async function revokeUserSession(userId: string, sessionId: string) {
+  const session = await prisma.refreshToken.findFirst({
+    where: { id: sessionId, userId },
+  });
+  if (!session) {
+    throw new NotFoundError('Session not found');
+  }
+  if (!session.revokedAt) {
+    await prisma.refreshToken.update({
+      where: { id: session.id },
+      data: { revokedAt: new Date() },
+    });
+  }
+}
+
+export async function changeUserPassword(
+  userId: string,
+  currentPassword: string,
+  newPassword: string
+) {
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user) {
+    throw new NotFoundError('User not found');
+  }
+
+  const valid = await bcrypt.compare(currentPassword, user.passwordHash);
+  if (!valid) {
+    throw new UnauthorizedError('Current password is incorrect');
+  }
+
+  const passwordHash = await bcrypt.hash(newPassword, 10);
+  await prisma.$transaction([
+    prisma.user.update({ where: { id: userId }, data: { passwordHash } }),
+    prisma.refreshToken.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    }),
+  ]);
+}
+
+export async function resendEmailVerification(email: string) {
+  const user = await prisma.user.findUnique({ where: { email } });
+  if (!user || user.isEmailVerified) {
+    return { verificationTokenPreview: undefined };
+  }
+
+  const verificationRaw = generateRandomToken(32);
+  await prisma.verificationToken.create({
+    data: {
+      userId: user.id,
+      type: TokenType.EMAIL_VERIFICATION,
+      tokenHash: sha256(verificationRaw),
+      expiresAt: new Date(Date.now() + 24 * 3_600_000),
+    },
+  });
+
+  await enqueueEmail('email-verification', {
+    to: user.email,
+    subject: 'Verify your CommerceX account',
+    html: `<p>Welcome to CommerceX, ${user.firstName}! Use verification token: <code>${verificationRaw}</code></p>`,
+  });
+
+  return { verificationTokenPreview: env.NODE_ENV === 'test' ? verificationRaw : undefined };
 }

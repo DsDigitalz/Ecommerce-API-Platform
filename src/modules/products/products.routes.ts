@@ -10,11 +10,13 @@ import { asyncHandler } from '../../common/utils/asyncHandler';
 import { invalidateNamespace } from '../../common/utils/cache';
 import { auditFromRequest } from '../../common/utils/audit';
 import { BadRequestError, NotFoundError } from '../../common/errors/AppError';
+import { buildPaginationMeta, paginationQuerySchema } from '../../common/utils/pagination';
 import {
   createProductSchema,
   createReviewSchema,
   productListQuerySchema,
   updateProductSchema,
+  updateVariantSchema,
   variantInputSchema,
 } from './products.schema';
 import {
@@ -107,6 +109,53 @@ productsRouter.post(
   })
 );
 
+productsRouter.patch(
+  '/:id/variants/:variantId',
+  authenticate,
+  authorize(UserRole.SELLER, UserRole.ADMIN),
+  validate({ body: updateVariantSchema }),
+  asyncHandler(async (req: Request, res: Response) => {
+    const productId = String(req.params.id);
+    const variantId = String(req.params.variantId);
+    await assertProductOwnership(productId, req.user!.id, req.user!.role);
+
+    const existing = await prisma.productVariant.findFirst({
+      where: { id: variantId, productId },
+    });
+    if (!existing) throw new NotFoundError('Product variant not found');
+
+    const updated = await prisma.productVariant.update({
+      where: { id: variantId },
+      data: req.body,
+    });
+    await invalidateNamespace('products');
+    res.json({ success: true, data: updated });
+  })
+);
+
+productsRouter.delete(
+  '/:id/variants/:variantId',
+  authenticate,
+  authorize(UserRole.SELLER, UserRole.ADMIN),
+  asyncHandler(async (req: Request, res: Response) => {
+    const productId = String(req.params.id);
+    const variantId = String(req.params.variantId);
+    await assertProductOwnership(productId, req.user!.id, req.user!.role);
+
+    const existing = await prisma.productVariant.findFirst({
+      where: { id: variantId, productId },
+    });
+    if (!existing) throw new NotFoundError('Product variant not found');
+
+    await prisma.productVariant.update({
+      where: { id: variantId },
+      data: { isActive: false },
+    });
+    await invalidateNamespace('products');
+    res.status(204).send();
+  })
+);
+
 productsRouter.delete(
   '/:id',
   authenticate,
@@ -181,6 +230,27 @@ productsRouter.delete(
     await prisma.productImage.delete({ where: { id: imageId } });
     await invalidateNamespace('products');
     res.status(204).send();
+  })
+);
+
+productsRouter.get(
+  '/:id/reviews',
+  validate({ query: paginationQuerySchema }),
+  asyncHandler(async (req: Request, res: Response) => {
+    const productId = String(req.params.id);
+    const { page, limit } = req.query as unknown as { page: number; limit: number };
+    const where = { productId };
+    const [total, reviews] = await Promise.all([
+      prisma.review.count({ where }),
+      prisma.review.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * limit,
+        take: limit,
+        include: { user: { select: { id: true, firstName: true, lastName: true } } },
+      }),
+    ]);
+    res.json({ success: true, data: reviews, meta: buildPaginationMeta(page, limit, total) });
   })
 );
 

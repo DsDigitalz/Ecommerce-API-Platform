@@ -28,7 +28,27 @@ export function buildOpenApiDocument() {
     })
   );
 
-  // 1. Auth
+  // 0. System Health
+  registry.registerPath({
+    method: 'get',
+    path: '/health',
+    tags: ['System'],
+    summary: 'Liveness probe',
+    responses: { 200: { description: 'Service is alive' } },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/ready',
+    tags: ['System'],
+    summary: 'Readiness probe checking PostgreSQL and Redis connectivity',
+    responses: {
+      200: { description: 'Dependencies are ready' },
+      503: { description: 'Service degraded' },
+    },
+  });
+
+  // 1. Authentication
   registry.registerPath({
     method: 'post',
     path: '/api/v1/auth/register',
@@ -43,6 +63,7 @@ export function buildOpenApiDocument() {
               password: z.string().min(8),
               firstName: z.string(),
               lastName: z.string(),
+              phone: z.string().optional(),
               role: z.enum(['CUSTOMER', 'SELLER']).default('CUSTOMER'),
             }),
           },
@@ -101,6 +122,36 @@ export function buildOpenApiDocument() {
   });
 
   registry.registerPath({
+    method: 'get',
+    path: '/api/v1/auth/me',
+    tags: ['Authentication'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Get current authenticated user claims and profile',
+    responses: { 200: { description: 'Authenticated user claims and profile' } },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/auth/sessions',
+    tags: ['Authentication'],
+    security: [{ bearerAuth: [] }],
+    summary: 'List active refresh-token sessions for the current user',
+    responses: { 200: { description: 'Active sessions list' } },
+  });
+
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/v1/auth/sessions/{sessionId}',
+    tags: ['Authentication'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Revoke a specific refresh-token session',
+    responses: {
+      204: { description: 'Session revoked' },
+      404: { description: 'Session not found' },
+    },
+  });
+
+  registry.registerPath({
     method: 'post',
     path: '/api/v1/auth/verify-email',
     tags: ['Authentication'],
@@ -109,6 +160,17 @@ export function buildOpenApiDocument() {
       body: { content: { 'application/json': { schema: z.object({ token: z.string() }) } } },
     },
     responses: { 200: { description: 'Email verified' } },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/auth/resend-verification',
+    tags: ['Authentication'],
+    summary: 'Resend email verification token',
+    request: {
+      body: { content: { 'application/json': { schema: z.object({ email: z.string().email() }) } } },
+    },
+    responses: { 200: { description: 'Verification instructions sent if applicable' } },
   });
 
   registry.registerPath({
@@ -137,7 +199,60 @@ export function buildOpenApiDocument() {
     responses: { 200: { description: 'Password reset' } },
   });
 
-  // 2. Categories & Products
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/auth/change-password',
+    tags: ['Authentication'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Change password for authenticated user',
+    request: {
+      body: {
+        content: {
+          'application/json': {
+            schema: z.object({ currentPassword: z.string(), newPassword: z.string().min(8) }),
+          },
+        },
+      },
+    },
+    responses: {
+      200: { description: 'Password updated' },
+      401: { description: 'Current password incorrect' },
+    },
+  });
+
+  // 2. Users
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/users/me',
+    tags: ['Users'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Get authenticated user profile',
+    responses: { 200: { description: 'User profile' } },
+  });
+
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/v1/users/me',
+    tags: ['Users'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Update authenticated user profile',
+    request: {
+      body: {
+        content: {
+          'application/json': {
+            schema: z.object({
+              firstName: z.string().optional(),
+              lastName: z.string().optional(),
+              phone: z.string().optional(),
+            }),
+          },
+        },
+      },
+    },
+    responses: { 200: { description: 'Updated profile' } },
+  });
+
+  // 3. Catalog (Categories, Products, Variants, Images, Reviews)
   registry.registerPath({
     method: 'get',
     path: '/api/v1/categories',
@@ -147,12 +262,38 @@ export function buildOpenApiDocument() {
   });
 
   registry.registerPath({
+    method: 'get',
+    path: '/api/v1/categories/{idOrSlug}',
+    tags: ['Catalog'],
+    summary: 'Get category details by ID or slug',
+    responses: { 200: { description: 'Category detail' }, 404: { description: 'Not found' } },
+  });
+
+  registry.registerPath({
     method: 'post',
     path: '/api/v1/categories',
     tags: ['Catalog'],
     security: [{ bearerAuth: [] }],
     summary: 'Create category (Admin only)',
     responses: { 201: { description: 'Category created' } },
+  });
+
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/v1/categories/{id}',
+    tags: ['Catalog'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Update category (Admin only)',
+    responses: { 200: { description: 'Category updated' } },
+  });
+
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/v1/categories/{id}',
+    tags: ['Catalog'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Delete category (Admin only)',
+    responses: { 204: { description: 'Category deleted' } },
   });
 
   registry.registerPath({
@@ -181,12 +322,74 @@ export function buildOpenApiDocument() {
   });
 
   registry.registerPath({
+    method: 'patch',
+    path: '/api/v1/products/{id}',
+    tags: ['Catalog'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Update product details (Seller/Admin)',
+    responses: { 200: { description: 'Product updated' } },
+  });
+
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/v1/products/{id}',
+    tags: ['Catalog'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Deactivate product (Seller/Admin)',
+    responses: { 204: { description: 'Product deactivated' } },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/products/{id}/variants',
+    tags: ['Catalog'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Add product variant (Seller/Admin)',
+    responses: { 201: { description: 'Variant created' } },
+  });
+
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/v1/products/{id}/variants/{variantId}',
+    tags: ['Catalog'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Update product variant details (Seller/Admin)',
+    responses: { 200: { description: 'Variant updated' } },
+  });
+
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/v1/products/{id}/variants/{variantId}',
+    tags: ['Catalog'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Deactivate product variant (Seller/Admin)',
+    responses: { 204: { description: 'Variant deactivated' } },
+  });
+
+  registry.registerPath({
     method: 'post',
     path: '/api/v1/products/{id}/images',
     tags: ['Catalog'],
     security: [{ bearerAuth: [] }],
     summary: 'Upload or attach product image (Seller/Admin)',
     responses: { 201: { description: 'Image attached to product' } },
+  });
+
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/v1/products/{id}/images/{imageId}',
+    tags: ['Catalog'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Remove product image (Seller/Admin)',
+    responses: { 204: { description: 'Image removed' } },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/products/{id}/reviews',
+    tags: ['Catalog'],
+    summary: 'List paginated product reviews',
+    responses: { 200: { description: 'Reviews list' } },
   });
 
   registry.registerPath({
@@ -198,7 +401,7 @@ export function buildOpenApiDocument() {
     responses: { 201: { description: 'Review created' } },
   });
 
-  // 3. Cart
+  // 4. Cart & Discounts
   registry.registerPath({
     method: 'get',
     path: '/api/v1/cart',
@@ -206,6 +409,15 @@ export function buildOpenApiDocument() {
     security: [{ bearerAuth: [] }],
     summary: 'Get persistent shopping cart and totals',
     responses: { 200: { description: 'Cart returned' } },
+  });
+
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/v1/cart',
+    tags: ['Cart'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Clear all items and applied discount from cart',
+    responses: { 204: { description: 'Cart cleared' } },
   });
 
   registry.registerPath({
@@ -218,6 +430,24 @@ export function buildOpenApiDocument() {
   });
 
   registry.registerPath({
+    method: 'patch',
+    path: '/api/v1/cart/items/{itemId}',
+    tags: ['Cart'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Update cart item quantity (0 removes item)',
+    responses: { 200: { description: 'Cart updated' } },
+  });
+
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/v1/cart/items/{itemId}',
+    tags: ['Cart'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Remove item from cart',
+    responses: { 200: { description: 'Cart updated' } },
+  });
+
+  registry.registerPath({
     method: 'post',
     path: '/api/v1/cart/discount',
     tags: ['Cart'],
@@ -226,7 +456,43 @@ export function buildOpenApiDocument() {
     responses: { 200: { description: 'Discount applied' } },
   });
 
-  // 4. Orders
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/v1/cart/discount',
+    tags: ['Cart'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Remove discount code from cart',
+    responses: { 200: { description: 'Discount removed' } },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/cart/discounts',
+    tags: ['Cart'],
+    security: [{ bearerAuth: [] }],
+    summary: 'List all discount codes (Admin only)',
+    responses: { 200: { description: 'Discount codes list' } },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/cart/discounts',
+    tags: ['Cart'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Create discount code (Admin only)',
+    responses: { 201: { description: 'Discount code created' } },
+  });
+
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/v1/cart/discounts/{id}',
+    tags: ['Cart'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Deactivate a discount code (Admin only)',
+    responses: { 204: { description: 'Discount deactivated' } },
+  });
+
+  // 5. Orders
   registry.registerPath({
     method: 'post',
     path: '/api/v1/orders/checkout',
@@ -272,6 +538,24 @@ export function buildOpenApiDocument() {
   });
 
   registry.registerPath({
+    method: 'get',
+    path: '/api/v1/orders/{id}',
+    tags: ['Orders'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Get order detail by ID',
+    responses: { 200: { description: 'Order details' }, 404: { description: 'Order not found' } },
+  });
+
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/v1/orders/{id}/status',
+    tags: ['Orders'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Advance order status along state machine (Seller/Admin)',
+    responses: { 200: { description: 'Order status updated' } },
+  });
+
+  registry.registerPath({
     method: 'post',
     path: '/api/v1/orders/{id}/cancel',
     tags: ['Orders'],
@@ -286,19 +570,18 @@ export function buildOpenApiDocument() {
     tags: ['Orders'],
     security: [{ bearerAuth: [] }],
     summary: 'Refund paid order (Admin only, Idempotent)',
+    request: { headers: z.object({ 'Idempotency-Key': z.string() }) },
     responses: { 200: { description: 'Order refunded' } },
   });
 
-  // 5. Payments & Webhooks
+  // 6. Payments & Webhooks
   registry.registerPath({
     method: 'post',
     path: '/api/v1/payments/initialize',
     tags: ['Payments'],
     security: [{ bearerAuth: [] }],
     summary: 'Initialize Paystack or Flutterwave payment (Idempotent)',
-    request: {
-      headers: z.object({ 'Idempotency-Key': z.string() }),
-    },
+    request: { headers: z.object({ 'Idempotency-Key': z.string() }) },
     responses: { 200: { description: 'Payment URL and reference returned' } },
   });
 
@@ -309,6 +592,15 @@ export function buildOpenApiDocument() {
     security: [{ bearerAuth: [] }],
     summary: 'Verify payment transaction status with gateway',
     responses: { 200: { description: 'Payment status returned' } },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/payments/order/{orderId}',
+    tags: ['Payments'],
+    security: [{ bearerAuth: [] }],
+    summary: 'List payment attempts for an order',
+    responses: { 200: { description: 'Order payments returned' } },
   });
 
   registry.registerPath({
@@ -327,7 +619,7 @@ export function buildOpenApiDocument() {
     responses: { 200: { description: 'Webhook acknowledged' } },
   });
 
-  // 6. Inventory & Shipping
+  // 7. Inventory
   registry.registerPath({
     method: 'get',
     path: '/api/v1/inventory/low-stock',
@@ -347,11 +639,66 @@ export function buildOpenApiDocument() {
   });
 
   registry.registerPath({
+    method: 'get',
+    path: '/api/v1/inventory/reservations',
+    tags: ['Inventory'],
+    security: [{ bearerAuth: [] }],
+    summary: 'List active inventory reservations (Admin only)',
+    responses: { 200: { description: 'Active reservations' } },
+  });
+
+  // 8. Shipping
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/shipping/addresses',
+    tags: ['Shipping'],
+    security: [{ bearerAuth: [] }],
+    summary: 'List saved shipping addresses',
+    responses: { 200: { description: 'Saved addresses' } },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/shipping/addresses',
+    tags: ['Shipping'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Create a shipping address',
+    responses: { 201: { description: 'Address created' } },
+  });
+
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/v1/shipping/addresses/{id}',
+    tags: ['Shipping'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Update a saved shipping address',
+    responses: { 200: { description: 'Address updated' } },
+  });
+
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/v1/shipping/addresses/{id}',
+    tags: ['Shipping'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Delete a saved shipping address',
+    responses: { 204: { description: 'Address deleted' } },
+  });
+
+  registry.registerPath({
     method: 'post',
     path: '/api/v1/shipping/quote',
     tags: ['Shipping'],
     summary: 'Calculate delivery fee and ETA',
     responses: { 200: { description: 'Delivery quote' } },
+  });
+
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/v1/shipping/orders/{orderId}/shipment',
+    tags: ['Shipping'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Advance shipment tracking status (Seller/Admin)',
+    responses: { 200: { description: 'Shipment updated' } },
   });
 
   registry.registerPath({
@@ -363,25 +710,7 @@ export function buildOpenApiDocument() {
     responses: { 200: { description: 'Tracking timeline' } },
   });
 
-  // 7. Admin & Users
-  registry.registerPath({
-    method: 'get',
-    path: '/api/v1/users/me',
-    tags: ['Users'],
-    security: [{ bearerAuth: [] }],
-    summary: 'Get authenticated user profile',
-    responses: { 200: { description: 'User profile' } },
-  });
-
-  registry.registerPath({
-    method: 'get',
-    path: '/api/v1/shipping/addresses',
-    tags: ['Shipping'],
-    security: [{ bearerAuth: [] }],
-    summary: 'List saved shipping addresses',
-    responses: { 200: { description: 'Saved addresses' } },
-  });
-
+  // 9. Admin
   registry.registerPath({
     method: 'get',
     path: '/api/v1/admin/users',
@@ -389,6 +718,15 @@ export function buildOpenApiDocument() {
     security: [{ bearerAuth: [] }],
     summary: 'List platform users (Admin only)',
     responses: { 200: { description: 'Paginated users' } },
+  });
+
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/v1/admin/users/{id}/status',
+    tags: ['Admin'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Activate/suspend user or update role (Admin only)',
+    responses: { 200: { description: 'User updated' } },
   });
 
   registry.registerPath({
@@ -411,15 +749,6 @@ export function buildOpenApiDocument() {
 
   registry.registerPath({
     method: 'get',
-    path: '/api/v1/admin/inventory/overview',
-    tags: ['Admin'],
-    security: [{ bearerAuth: [] }],
-    summary: 'Get low-stock and out-of-stock SKU overview',
-    responses: { 200: { description: 'Inventory overview' } },
-  });
-
-  registry.registerPath({
-    method: 'get',
     path: '/api/v1/admin/analytics/sales',
     tags: ['Admin'],
     security: [{ bearerAuth: [] }],
@@ -438,11 +767,38 @@ export function buildOpenApiDocument() {
 
   registry.registerPath({
     method: 'get',
+    path: '/api/v1/admin/inventory/overview',
+    tags: ['Admin'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Get low-stock and out-of-stock SKU overview',
+    responses: { 200: { description: 'Inventory overview' } },
+  });
+
+  registry.registerPath({
+    method: 'get',
     path: '/api/v1/admin/audit-logs',
     tags: ['Admin'],
     security: [{ bearerAuth: [] }],
     summary: 'Query immutable platform audit logs',
     responses: { 200: { description: 'Paginated audit logs' } },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/admin/webhooks',
+    tags: ['Admin'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Inspect received and failed payment webhook events',
+    responses: { 200: { description: 'Paginated webhook events' } },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/admin/queues/health',
+    tags: ['Admin'],
+    security: [{ bearerAuth: [] }],
+    summary: 'Inspect live BullMQ queue job counts',
+    responses: { 200: { description: 'Queue health counts' } },
   });
 
   const generator = new OpenApiGeneratorV31(registry.definitions);
@@ -455,5 +811,18 @@ export function buildOpenApiDocument() {
         'Production-grade e-commerce backend with RBAC, Redis caching, BullMQ workers, idempotent checkout, pessimistic stock reservations, and Paystack/Flutterwave payments.',
     },
     servers: [{ url: 'http://localhost:4000', description: 'Local Development' }],
+    tags: [
+      { name: 'System', description: 'Service health and readiness probes' },
+      { name: 'Authentication', description: 'Registration, login, JWT rotation, sessions & recovery' },
+      { name: 'Users', description: 'Authenticated user profile management' },
+      { name: 'Catalog', description: 'Categories, products, variants, images & reviews' },
+      { name: 'Cart', description: 'Persistent shopping cart & discount codes' },
+      { name: 'Orders', description: 'Idempotent checkout, history, cancellation & refunds' },
+      { name: 'Payments', description: 'Paystack & Flutterwave payment initialization & verification' },
+      { name: 'Webhooks', description: 'Signed provider webhooks' },
+      { name: 'Inventory', description: 'Stock tracking, adjustments & reservations' },
+      { name: 'Shipping', description: 'Addresses, delivery quotes & shipment tracking' },
+      { name: 'Admin', description: 'User/product moderation, analytics, revenue, queues & audit logs' },
+    ],
   });
 }

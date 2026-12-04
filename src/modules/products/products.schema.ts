@@ -11,6 +11,15 @@ export const variantInputSchema = z.object({
   lowStockThreshold: z.number().int().min(0).default(5),
 });
 
+export const updateVariantSchema = z.object({
+  name: z.string().min(1).max(120).optional(),
+  attributes: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+  priceMinor: z.number().int().positive().optional(),
+  weightGrams: z.number().int().positive().optional(),
+  lowStockThreshold: z.number().int().min(0).optional(),
+  isActive: z.boolean().optional(),
+});
+
 export const createProductSchema = z.object({
   categoryId: z.string().uuid(),
   name: z.string().min(2).max(180),

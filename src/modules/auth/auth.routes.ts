@@ -5,19 +5,26 @@ import { authenticate } from '../../common/middleware/auth';
 import { rateLimit } from '../../common/middleware/rateLimit';
 import { auditFromRequest } from '../../common/utils/audit';
 import {
+  changePasswordSchema,
   forgotPasswordSchema,
   loginSchema,
   refreshSchema,
   registerSchema,
+  resendVerificationSchema,
   resetPasswordSchema,
   verifyEmailSchema,
 } from './auth.schema';
 import {
+  changeUserPassword,
+  getAuthenticatedProfile,
+  listActiveSessions,
   loginUser,
   logoutUser,
   registerUser,
   requestPasswordReset,
+  resendEmailVerification,
   resetUserPassword,
+  revokeUserSession,
   rotateRefreshToken,
   verifyUserEmail,
 } from './auth.service';
@@ -104,5 +111,59 @@ authRouter.post(
   asyncHandler(async (req: Request, res: Response) => {
     await resetUserPassword(req.body.token, req.body.newPassword);
     res.status(200).json({ success: true, message: 'Password reset successfully' });
+  })
+);
+
+authRouter.get(
+  '/me',
+  authenticate,
+  asyncHandler(async (req: Request, res: Response) => {
+    const profile = await getAuthenticatedProfile(req.user!.id, req.user!.jti);
+    res.json({ success: true, data: profile });
+  })
+);
+
+authRouter.get(
+  '/sessions',
+  authenticate,
+  asyncHandler(async (req: Request, res: Response) => {
+    const sessions = await listActiveSessions(req.user!.id);
+    res.json({ success: true, data: sessions });
+  })
+);
+
+authRouter.delete(
+  '/sessions/:sessionId',
+  authenticate,
+  asyncHandler(async (req: Request, res: Response) => {
+    const sessionId = String(req.params.sessionId);
+    await revokeUserSession(req.user!.id, sessionId);
+    await auditFromRequest(req, 'SESSION_REVOKED', 'RefreshToken', sessionId);
+    res.status(204).send();
+  })
+);
+
+authRouter.post(
+  '/change-password',
+  authenticate,
+  validate({ body: changePasswordSchema }),
+  asyncHandler(async (req: Request, res: Response) => {
+    await changeUserPassword(req.user!.id, req.body.currentPassword, req.body.newPassword);
+    await auditFromRequest(req, 'PASSWORD_CHANGED', 'User', req.user!.id);
+    res.status(200).json({ success: true, message: 'Password updated successfully' });
+  })
+);
+
+authRouter.post(
+  '/resend-verification',
+  authLimiter,
+  validate({ body: resendVerificationSchema }),
+  asyncHandler(async (req: Request, res: Response) => {
+    const result = await resendEmailVerification(req.body.email);
+    res.status(200).json({
+      success: true,
+      message: 'If the account exists and is unverified, a verification email has been sent',
+      data: result,
+    });
   })
 );

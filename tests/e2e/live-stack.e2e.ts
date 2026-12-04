@@ -2,6 +2,9 @@ import request from 'supertest';
 import { PrismaClient } from '@prisma/client';
 import { createApp } from '../../src/app';
 import { env } from '../../src/config/env';
+import { prisma as appPrisma } from '../../src/config/prisma';
+import { closeRedis } from '../../src/config/redis';
+import { closeQueues } from '../../src/jobs/queues';
 import { hmacSha512 } from '../../src/common/utils/crypto';
 
 /**
@@ -13,6 +16,9 @@ describe('CommerceX Live Stack E2E', () => {
   const prisma = new PrismaClient();
 
   afterAll(async () => {
+    await closeQueues();
+    await closeRedis();
+    await appPrisma.$disconnect();
     await prisma.$disconnect();
   });
 

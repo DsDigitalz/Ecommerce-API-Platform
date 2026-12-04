@@ -46,6 +46,21 @@ cartRouter.get(
   })
 );
 
+cartRouter.delete(
+  '/',
+  authenticate,
+  asyncHandler(async (req: Request, res: Response) => {
+    const cart = await prisma.cart.findUnique({ where: { userId: req.user!.id } });
+    if (cart) {
+      await prisma.$transaction([
+        prisma.cartItem.deleteMany({ where: { cartId: cart.id } }),
+        prisma.cart.update({ where: { id: cart.id }, data: { discountCodeId: null } }),
+      ]);
+    }
+    res.status(204).send();
+  })
+);
+
 cartRouter.post(
   '/items',
   authenticate,
@@ -102,6 +117,18 @@ cartRouter.delete(
   })
 );
 
+cartRouter.get(
+  '/discounts',
+  authenticate,
+  authorize(UserRole.ADMIN),
+  asyncHandler(async (_req: Request, res: Response) => {
+    const discounts = await prisma.discountCode.findMany({
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json({ success: true, data: discounts });
+  })
+);
+
 cartRouter.post(
   '/discounts',
   authenticate,
@@ -110,5 +137,18 @@ cartRouter.post(
   asyncHandler(async (req: Request, res: Response) => {
     const discount = await prisma.discountCode.create({ data: req.body });
     res.status(201).json({ success: true, data: discount });
+  })
+);
+
+cartRouter.delete(
+  '/discounts/:id',
+  authenticate,
+  authorize(UserRole.ADMIN),
+  asyncHandler(async (req: Request, res: Response) => {
+    await prisma.discountCode.update({
+      where: { id: String(req.params.id) },
+      data: { isActive: false },
+    });
+    res.status(204).send();
   })
 );

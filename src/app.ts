@@ -56,6 +56,19 @@ export function createApp() {
   // Serve uploaded product images
   app.use('/uploads', express.static(path.resolve(process.cwd(), env.UPLOAD_DIR)));
 
+  // Root welcome & service metadata
+  app.get('/', (_req, res) => {
+    res.json({
+      success: true,
+      service: 'CommerceX — Enterprise E-commerce API Platform',
+      version: 'v1',
+      docs: '/api/docs',
+      openApiSpec: '/api/docs.json',
+      health: '/health',
+      ready: '/ready',
+    });
+  });
+
   // Health & Readiness
   app.get('/health', (_req, res) => {
     res.json({ status: 'ok', service: 'commercex-api', timestamp: new Date().toISOString() });

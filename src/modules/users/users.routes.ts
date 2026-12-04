@@ -31,7 +31,7 @@ usersRouter.get(
         createdAt: true,
       },
     });
-    res.json({ success: true, data: user });
+    res.json({ success: true, data: user  });
   })
 );
 

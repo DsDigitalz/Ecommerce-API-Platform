@@ -10,16 +10,14 @@ export interface ReservationLineItem {
 }
 
 /**
- * Reserves inventory for an order inside an active Prisma transaction.
- * Locks rows in deterministic variantId order using SELECT ... FOR UPDATE
- * to prevent deadlocks and concurrent overselling.
+ * Locks variant rows in deterministic variantId order using SELECT ... FOR UPDATE,
+ * validates available stock, and increments reservedQuantity.
+ * Must be called BEFORE inserting OrderItem rows to prevent FK lock-upgrade deadlocks.
  */
-export async function reserveInventoryInTx(
+export async function lockAndReserveVariantsInTx(
   tx: Prisma.TransactionClient,
-  orderId: string,
-  items: ReservationLineItem[],
-  expiresAt: Date
-) {
+  items: ReservationLineItem[]
+): Promise<ReservationLineItem[]> {
   const sorted = [...items].sort((a, b) => a.variantId.localeCompare(b.variantId));
 
   for (const item of sorted) {
@@ -58,7 +56,23 @@ export async function reserveInventoryInTx(
           "version" = "version" + 1
       WHERE id = ${item.variantId}
     `;
+  }
 
+  return sorted;
+}
+
+/**
+ * Reserves inventory for an existing order inside an active Prisma transaction.
+ */
+export async function reserveInventoryInTx(
+  tx: Prisma.TransactionClient,
+  orderId: string,
+  items: ReservationLineItem[],
+  expiresAt: Date
+) {
+  const sorted = await lockAndReserveVariantsInTx(tx, items);
+
+  for (const item of sorted) {
     await tx.inventoryReservation.create({
       data: {
         variantId: item.variantId,

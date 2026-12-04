@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
-import { OrderStatus, PaymentStatus, UserRole } from '@prisma/client';
+import { OrderStatus, PaymentProvider, PaymentStatus, UserRole, WebhookStatus } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { authenticate, authorize } from '../../common/middleware/auth';
 import { validate } from '../../common/middleware/validate';
@@ -8,6 +8,7 @@ import { asyncHandler } from '../../common/utils/asyncHandler';
 import { buildPaginationMeta, paginationQuerySchema } from '../../common/utils/pagination';
 import { auditFromRequest } from '../../common/utils/audit';
 import { invalidateNamespace } from '../../common/utils/cache';
+import { getEmailQueue, getInventoryQueue, getWebhookQueue } from '../../jobs/queues';
 
 export const adminRouter = Router();
 
@@ -240,6 +241,11 @@ adminRouter.get(
   })
 );
 
+const webhookListQuerySchema = paginationQuerySchema.extend({
+  provider: z.nativeEnum(PaymentProvider).optional(),
+  status: z.nativeEnum(WebhookStatus).optional(),
+});
+
 adminRouter.get(
   '/audit-logs',
   validate({ query: paginationQuerySchema }),
@@ -254,5 +260,62 @@ adminRouter.get(
       }),
     ]);
     res.json({ success: true, data: logs, meta: buildPaginationMeta(page, limit, total) });
+  })
+);
+
+adminRouter.get(
+  '/webhooks',
+  validate({ query: webhookListQuerySchema }),
+  asyncHandler(async (req: Request, res: Response) => {
+    const { page, limit, provider, status } = req.query as unknown as {
+      page: number;
+      limit: number;
+      provider?: PaymentProvider;
+      status?: WebhookStatus;
+    };
+    const where = {
+      ...(provider ? { provider } : {}),
+      ...(status ? { status } : {}),
+    };
+    const [total, events] = await Promise.all([
+      prisma.webhookEvent.count({ where }),
+      prisma.webhookEvent.findMany({
+        where,
+        skip: (page - 1) * limit,
+        take: limit,
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+    res.json({ success: true, data: events, meta: buildPaginationMeta(page, limit, total) });
+  })
+);
+
+adminRouter.get(
+  '/queues/health',
+  asyncHandler(async (_req: Request, res: Response) => {
+    const queues = [
+      { name: 'email', queue: getEmailQueue() },
+      { name: 'inventory', queue: getInventoryQueue() },
+      { name: 'webhooks', queue: getWebhookQueue() },
+    ];
+
+    const stats = await Promise.all(
+      queues.map(async ({ name, queue }) => {
+        try {
+          const counts = await queue.getJobCounts(
+            'waiting',
+            'active',
+            'completed',
+            'failed',
+            'delayed'
+          );
+          return { name, status: 'up', counts };
+        } catch {
+          return { name, status: 'unavailable', counts: null };
+        }
+      })
+    );
+
+    res.json({ success: true, data: stats });
   })
 );
